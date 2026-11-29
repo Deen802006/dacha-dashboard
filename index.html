@@ -76,7 +76,7 @@ const nmAppId = "979";        // ID приложения с сайта
 // ==========================================
 // ЛОГИКА MQTT (Живые данные и кнопки)
 // ==========================================
-const client = mqtt.connect('wss://srv2.clusterfly.ru:9994', {
+const client = mqtt.connect('ws://srv2.clusterfly.ru:9993', {
   username: mqttUser,
   password: mqttPass,
   clientId: 'WebDash_' + Math.random().toString(16).substr(2, 8)
