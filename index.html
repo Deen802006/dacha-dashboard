@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дача: Мониторинг</title>
+<!-- Подключаем библиотеки MQTT и Графиков -->
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background: #121212; color: #eee; margin: 0; padding: 15px; }
+  .container { max-width: 600px; margin: 0 auto; }
+  .card { background: #1e1e1e; border-radius: 12px; padding: 20px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+  h1 { text-align: center; font-size: 1.5em; color: #fff; }
+  .status { text-align: center; font-size: 0.9em; color: #888; margin-bottom: 10px; }
+  .temp-row { display: flex; justify-content: space-around; text-align: center; }
+  .temp-val { font-size: 2em; font-weight: bold; color: #4CAF50; }
+  .temp-lbl { font-size: 0.9em; color: #aaa; }
+  .controls { display: flex; justify-content: center; gap: 10px; margin-top: 15px; }
+  button { padding: 12px 20px; border: none; border-radius: 8px; font-size: 1em; cursor: pointer; color: white; font-weight: bold; }
+  .btn-on { background: #4CAF50; } .btn-off { background: #f44336; } .btn-auto { background: #2196F3; }
+  canvas { background: #1e1e1e; border-radius: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Управление коллектором</h1>
+  <div class="status" id="conn-status">Подключение к серверам...</div>
+
+  <!-- Блок текущих температур -->
+  <div class="card">
+    <div class="temp-row">
+      <div>
+        <div class="temp-lbl">Коллектор (T1)</div>
+        <div class="temp-val" id="t1-val">--</div>
+      </div>
+      <div>
+        <div class="temp-lbl">Бак (T2)</div>
+        <div class="temp-val" id="t2-val">--</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Блок управления -->
+  <div class="card">
+    <div class="temp-lbl" style="text-align:center; margin-bottom:10px;">Управление насосом (MQTT)</div>
+    <div class="controls">
+      <button class="btn-on" onclick="sendCmd('1')">ВКЛ</button>
+      <button class="btn-off" onclick="sendCmd('0')">ВЫКЛ</button>
+      <button class="btn-auto" onclick="sendCmd('auto')">АВТО</button>
+    </div>
+  </div>
+
+  <!-- Блок графика -->
+  <div class="card">
+    <div class="temp-lbl" style="text-align:center; margin-bottom:10px;">История (Народный мониторинг)</div>
+    <canvas id="historyChart" width="400" height="250"></canvas>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// НАСТРОЙКИ (ВПИШИТЕ СВОЙ ПАРОЛЬ ОТ CLUSTERFLY)
+// ==========================================
+const mqttUser = "user_5d9f28da";
+const mqttPass = "ezvVCo5kKbb1I"; // <--- ВПИШИТЕ СЮДА!
+const topicT1 = mqttUser + "/sensor/t1";
+const topicT2 = mqttUser + "/sensor/t2";
+const topicCmd = mqttUser + "/pump/set";
+
+// Ключи Narodmon (уже вписаны ваши)
+const nmApiKey = "a67uvbAV51w20";
+const nmMac = "483FDA528B31"; // MAC вашей платы
+const nmAppId = "979";        // ID приложения с сайта
+
+// ==========================================
+// ЛОГИКА MQTT (Живые данные и кнопки)
+// ==========================================
+const client = mqtt.connect('ws://srv2.clusterfly.ru:9993', {
+  username: mqttUser,
+  password: mqttPass,
+  clientId: 'WebDash_' + Math.random().toString(16).substr(2, 8)
+});
+
+client.on('connect', () => {
+  document.getElementById('conn-status').innerText = "Подключено к MQTT (Онлайн)";
+  document.getElementById('conn-status').style.color = "#4CAF50";
+  client.subscribe(topicT1);
+  client.subscribe(topicT2);
+});
+
+client.on('error', (err) => {
+  document.getElementById('conn-status').innerText = "Ошибка MQTT: " + err.message;
+  document.getElementById('conn-status').style.color = "#f44336";
+});
+
+client.on('message', (topic, message) => {
+  const val = parseFloat(message.toString()).toFixed(1);
+  if (topic === topicT1) document.getElementById('t1-val').innerText = val + "°C";
+  if (topic === topicT2) document.getElementById('t2-val').innerText = val + "°C";
+});
+
+function sendCmd(val) {
+  client.publish(topicCmd, val);
+  alert("Команда отправлена: " + val);
+}
+
+// ==========================================
+// ЛОГИКА ГРАФИКА (Загрузка из Narodmon)
+// ==========================================
+const ctx = document.getElementById('historyChart').getContext('2d');
+let chart = new Chart(ctx, {
+  type: 'line',
+  data: { labels: [], datasets: [] },
+  options: {
+    responsive: true,
+    plugins: { legend: { labels: { color: '#eee' } } },
+    scales: {
+      x: { ticks: { color: '#888' }, grid: { color: '#333' } },
+      y: { ticks: { color: '#888' }, grid: { color: '#333' } }
+    }
+  }
+});
+
+async function loadHistory() {
+  try {
+    // Запрашиваем историю за последние 24 часа (можно поменять)
+    // Внимание: API Narodmon может потребовать точную настройку параметров
+    const url = `https://narodmon.ru/api/sensorsValues?uuid=${nmAppId}&api_key=${nmApiKey}&macs=${nmMac}&limit=100`;
+    
+    const response = await fetch(url);
+    const data = await response.json();
+    
+    if (data && data.sensors) {
+      let labels = [];
+      let dataT1 = [];
+      let dataT2 = [];
+      
+      // Группируем данные (Narodmon отдает массив датчиков)
+      data.sensors.forEach(sensor => {
+        let time = new Date(sensor.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        if (sensor.id === 'T1') {
+           labels.push(time);
+           dataT1.push(sensor.value);
+        }
+        if (sensor.id === 'T2') {
+           dataT2.push(sensor.value);
+        }
+      });
+
+      chart.data.labels = labels;
+      chart.data.datasets = [
+        { label: 'Коллектор (T1)', data: dataT1, borderColor: '#f44336', tension: 0.3 },
+        { label: 'Бак (T2)', data: dataT2, borderColor: '#2196F3', tension: 0.3 }
+      ];
+      chart.update();
+    }
+  } catch (e) {
+    console.log("Ошибка загрузки истории:", e);
+  }
+}
+
+// Загружаем график при старте и потом каждые 5 минут
+loadHistory();
+setInterval(loadHistory, 300000);
+</script>
+</body>
+</html>
