@@ -6,7 +6,6 @@
 <title>Дача: Пульт управления</title>
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<!-- Плагин для зума графиков -->
 <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 
@@ -16,24 +15,20 @@
   .card { background: #1e1e1e; border-radius: 12px; padding: 20px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
   h1 { text-align: center; font-size: 1.4em; color: #fff; margin-bottom: 5px;}
   
-  /* Индикатор статуса */
   .status-bar { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 0.9em; margin-bottom: 15px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #555; transition: background 0.3s;}
   .dot.online { background: #4CAF50; box-shadow: 0 0 8px #4CAF50; }
   .dot.offline { background: #f44336; box-shadow: 0 0 8px #f44336; }
 
-  /* Температуры */
   .temp-row { display: flex; justify-content: space-around; text-align: center; margin-bottom: 15px;}
   .temp-val { font-size: 2em; font-weight: bold; color: #4CAF50; transition: color 0.5s;}
-  .temp-val.stale { color: #f44336; opacity: 0.7; } /* Цвет при потере связи */
+  .temp-val.stale { color: #f44336; opacity: 0.7; }
   .temp-lbl { font-size: 0.9em; color: #aaa; }
   
-  /* Насос */
   .pump-status-row { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 1.2em; margin-bottom: 15px; padding: 10px; background: #2a2a2a; border-radius: 8px;}
   .led { width: 15px; height: 15px; border-radius: 50%; background: #555; transition: all 0.3s;}
   .led.on { background: #4CAF50; box-shadow: 0 0 10px #4CAF50; }
   
-  /* Кнопки */
   .controls { display: flex; justify-content: center; gap: 10px; margin-top: 10px; }
   button { padding: 12px 20px; border: none; border-radius: 8px; font-size: 1em; cursor: pointer; color: white; font-weight: bold; }
   .btn-on { background: #4CAF50; } .btn-off { background: #f44336; } .btn-auto { background: #2196F3; }
@@ -46,20 +41,21 @@
 <div class="container">
   <h1>Управление коллектором</h1>
   
-  <!-- Статус связи -->
   <div class="status-bar">
     <div class="dot" id="conn-dot"></div>
     <span id="conn-text">Ожидание связи...</span>
   </div>
 
-  <!-- Блок текущих температур -->
   <div class="card">
     <div class="temp-row">
       <div><div class="temp-lbl">Коллектор</div><div class="temp-val" id="t1-val">--</div></div>
       <div><div class="temp-lbl">Разница</div><div class="temp-val" id="delta-val" style="color: #ff9800;">--</div></div>
       <div><div class="temp-lbl">Бак</div><div class="temp-val" id="t2-val">--</div></div>
     </div>
-    <div class="pump-status-row"><span class="led" id="pump-led"></span><span id="pump-text">Насос: ожидание...</span></div>
+    <div class="pump-status-row">
+      <span class="led" id="pump-led"></span>
+      <span id="pump-text">Насос: ожидание...</span>
+    </div>
     <div class="controls">
       <button class="btn-on" onclick="sendCmd('1')">ВКЛ</button>
       <button class="btn-off" onclick="sendCmd('0')">ВЫКЛ</button>
@@ -67,7 +63,6 @@
     </div>
   </div>
 
-  <!-- Настройки частоты записи -->
   <div class="card" style="padding: 15px;">
     <div class="temp-lbl">Частота записи истории (в БД)</div>
     <select id="log-interval" onchange="setLogInterval()" style="width: 100%; padding: 10px; margin-top: 5px; border-radius: 6px; background: #333; color: #fff; border: 1px solid #555;">
@@ -78,14 +73,12 @@
     </select>
   </div>
 
-  <!-- БЫСТРЫЙ ГРАФИК (MQTT) -->
   <div class="card">
     <div class="temp-lbl" style="text-align:center;">Быстрый график (Онлайн / MQTT)</div>
     <canvas id="fastChart" height="200"></canvas>
     <div class="chart-hint">Масштабирование: щипок двумя пальцами или колесико мыши</div>
   </div>
 
-  <!-- МЕДЛЕННЫЙ ГРАФИК (Supabase) -->
   <div class="card">
     <div class="temp-lbl" style="text-align:center;">История из Базы Данных (Supabase)</div>
     <canvas id="slowChart" height="200"></canvas>
@@ -96,21 +89,23 @@
 <script>
 // ================= НАСТРОЙКИ =================
 const mqttUser = "user_5d9f28da";
-const mqttPass = "ezvVCo5kKbb1I"; // <--- ВПИШИТЕ СЮДА!
+const mqttPass = "ezvVCo5kKbb1I";
 const supabaseUrl = "https://oorslewumevevdjqycoi.supabase.co";
 const supabaseKey = "sb_publishable_1uRpBtcdeIMuXMFvdykJjQ_ygNGz653";
 
 let currentT1 = 0, currentT2 = 0;
-let lastMessageTime = 0; // Время последнего пакета от платы
+let lastT1 = null, lastT2 = null;
+let lastMessageTime = 0;
 
-// ================= ЛОГИКА MQTT =================
-const client = mqtt.connect('wss://srv2.sclusterfly.ru:9994', {
-  username: mqttUser, password: mqttPass,
+// ================= MQTT =================
+const client = mqtt.connect('wss://srv2.clusterfly.ru:9994', {
+  username: mqttUser,
+  password: mqttPass,
   clientId: 'WebDash_' + Math.random().toString(16).substr(2, 8)
 });
 
 client.on('connect', () => {
-  document.getElementById('conn-text').innerText = "Подключено к серверу"
+  document.getElementById('conn-text').innerText = "Подключено к серверу";
   document.getElementById('conn-dot').classList.add('online');
   
   client.subscribe(mqttUser + "/sensor/t1");
@@ -118,14 +113,12 @@ client.on('connect', () => {
   client.subscribe(mqttUser + "/pump/state");
   client.subscribe(mqttUser + "/config/log_interval_state");
   
-  // Отправляем пульс каждые 5 секунд, чтобы плата знала, что мы смотрим
   setInterval(() => { client.publish(mqttUser + "/app/ping", "1"); }, 5000);
 });
 
 client.on('message', (topic, message) => {
   const val = message.toString();
   
-  // Обновляем время последнего полученного пакета
   lastMessageTime = Date.now();
   document.getElementById('conn-dot').classList.add('online');
   document.getElementById('conn-dot').classList.remove('offline');
@@ -137,7 +130,7 @@ client.on('message', (topic, message) => {
     currentT1 = parseFloat(val);
     document.getElementById('t1-val').innerText = currentT1.toFixed(1) + "°C";
     updateDelta();
-    updateFastChart(currentT1, null); // Добавляем точку на быстрый график
+    updateFastChart(currentT1, null);
   }
   if (topic === mqttUser + "/sensor/t2") {
     currentT2 = parseFloat(val);
@@ -147,21 +140,23 @@ client.on('message', (topic, message) => {
   }
   if (topic === mqttUser + "/pump/state") {
     const led = document.getElementById('pump-led');
-    if (val === "1") { led.classList.add('on'); document.getElementById('pump-text').innerText = "Насос: РАБОТАЕТ"; }
-    else { led.classList.remove('on'); document.getElementById('pump-text').innerText = "Насос: ВЫКЛЮЧЕН"; }
+    if (val === "1") {
+      led.classList.add('on');
+      document.getElementById('pump-text').innerText = "Насос: РАБОТАЕТ";
+    } else {
+      led.classList.remove('on');
+      document.getElementById('pump-text').innerText = "Насос: ВЫКЛЮЧЕН";
+    }
   }
   if (topic === mqttUser + "/config/log_interval_state") {
     document.getElementById('log-interval').value = val;
   }
 });
 
-// ================= ПРОВЕРКА СВЯЗИ =================
-// Раз в секунду проверяем, не устарели ли данные
+// Проверка потери связи
 setInterval(() => {
-  if (lastMessageTime === 0) return; // Еще не было данных
-  
-  const diff = Date.now() - lastMessageTime;
-  if (diff > 60000) { // Если прошло больше 60 секунд
+  if (lastMessageTime === 0) return;
+  if (Date.now() - lastMessageTime > 60000) {
     document.getElementById('conn-dot').classList.remove('online');
     document.getElementById('conn-dot').classList.add('offline');
     document.getElementById('conn-text').innerText = "НЕТ СВЯЗИ С ПЛАТОЙ";
@@ -171,71 +166,89 @@ setInterval(() => {
 }, 1000);
 
 function updateDelta() {
-  if (currentT1 && currentT2) document.getElementById('delta-val').innerText = (currentT1 - currentT2).toFixed(1) + "°C";
+  if (currentT1 && currentT2) {
+    document.getElementById('delta-val').innerText = (currentT1 - currentT2).toFixed(1) + "°C";
+  }
 }
 function sendCmd(val) { client.publish(mqttUser + "/pump/set", val); }
 function setLogInterval() { client.publish(mqttUser + "/config/log_interval", document.getElementById('log-interval').value); }
 
-// ================= БЫСТРЫЙ ГРАФИК (MQTT) =================
+// ================= БЫСТРЫЙ ГРАФИК =================
 const fastCtx = document.getElementById('fastChart').getContext('2d');
-const MAX_FAST_POINTS = 300; // Храним последние 5 минут (по 1 секунде)
+const MAX_FAST_POINTS = 300;
 
 let fastChart = new Chart(fastCtx, {
   type: 'line',
-  data: { labels: [], datasets: [
-    { label: 'Коллектор', data: [], borderColor: '#f44336', borderWidth: 2, pointRadius: 0, tension: 0.2 },
-    { label: 'Бак', data: [], borderColor: '#2196F3', borderWidth: 2, pointRadius: 0, tension: 0.2 }
-  ]},
+  data: {
+    labels: [],
+    datasets: [
+      { label: 'Коллектор', data: [], borderColor: '#f44336', borderWidth: 2, pointRadius: 0, tension: 0.2 },
+      { label: 'Бак', data: [], borderColor: '#2196F3', borderWidth: 2, pointRadius: 0, tension: 0.2 }
+    ]
+  },
   options: {
-    responsive: true, animation: false, // Отключаем анимацию для быстродействия
-    plugins: { 
+    responsive: true,
+    animation: false,
+    plugins: {
       legend: { labels: { color: '#eee' } },
-      zoom: { // Настройка масштабирования
+      zoom: {
         zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
         pan: { enabled: true, mode: 'x' }
       }
     },
-    scales: { 
-      x: { ticks: { color: '#888', maxTicksLimit: 5 }, grid: { color: '#333' } }, 
-      y: { ticks: { color: '#888' }, grid: { color: '#333' } } 
+    scales: {
+      x: { ticks: { color: '#888', maxTicksLimit: 5 }, grid: { color: '#333' } },
+      y: { ticks: { color: '#888' }, grid: { color: '#333' } }
     }
   }
 });
 
 function updateFastChart(v1, v2) {
-  const now = new Date();
-  const timeLabel = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
-  
-  fastChart.data.labels.push(timeLabel);
-  fastChart.data.datasets[0].data.push(v1 !== null ? v1 : NaN);
-  fastChart.data.datasets[1].data.push(v2 !== null ? v2 : NaN);
+  if (v1 !== null) lastT1 = v1;
+  if (v2 !== null) lastT2 = v2;
 
-  // Если точек стало больше лимита, удаляем самые старые
+  if (lastT1 === null || lastT2 === null) return;
+
+  const now = new Date();
+  const timeLabel = now.getHours() + ':' + 
+                    String(now.getMinutes()).padStart(2, '0') + ':' + 
+                    String(now.getSeconds()).padStart(2, '0');
+
+  fastChart.data.labels.push(timeLabel);
+  fastChart.data.datasets[0].data.push(lastT1);
+  fastChart.data.datasets[1].data.push(lastT2);
+
   if (fastChart.data.labels.length > MAX_FAST_POINTS) {
     fastChart.data.labels.shift();
     fastChart.data.datasets[0].data.shift();
     fastChart.data.datasets[1].data.shift();
   }
-  fastChart.update('none'); // Обновляем без анимации
+  fastChart.update('none');
 }
 
-// ================= МЕДЛЕННЫЙ ГРАФИК (Supabase) =================
+// ================= МЕДЛЕННЫЙ ГРАФИК =================
 const slowCtx = document.getElementById('slowChart').getContext('2d');
 let slowChart = new Chart(slowCtx, {
   type: 'line',
-  data: { labels: [], datasets: [
-    { label: 'Коллектор', data: [], borderColor: '#f44336', borderWidth: 2, tension: 0.3 },
-    { label: 'Бак', data: [], borderColor: '#2196F3', borderWidth: 2, tension: 0.3 }
-  ]},
+  data: {
+    labels: [],
+    datasets: [
+      { label: 'Коллектор', data: [], borderColor: '#f44336', borderWidth: 2, tension: 0.3 },
+      { label: 'Бак', data: [], borderColor: '#2196F3', borderWidth: 2, tension: 0.3 }
+    ]
+  },
   options: {
     responsive: true,
-    plugins: { 
+    plugins: {
       legend: { labels: { color: '#eee' } },
-      zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } // Тоже включим зум
+      zoom: {
+        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
+        pan: { enabled: true, mode: 'x' }
+      }
     },
-    scales: { 
-      x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } }, 
-      y: { ticks: { color: '#888' }, grid: { color: '#333' } } 
+    scales: {
+      x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } },
+      y: { ticks: { color: '#888' }, grid: { color: '#333' } }
     }
   }
 });
@@ -244,7 +257,10 @@ async function loadHistory() {
   const errDiv = document.getElementById('chart-err');
   try {
     const res = await fetch(`${supabaseUrl}/rest/v1/temperatures?select=*&order=created_at.desc&limit=500`, {
-      headers: { 'apikey': supabaseKey, 'Authorization': `Bearer ${supabaseKey}` }
+      headers: {
+        'apikey': supabaseKey,
+        'Authorization': `Bearer ${supabaseKey}`
+      }
     });
     const data = await res.json();
     
@@ -252,7 +268,8 @@ async function loadHistory() {
       let labels = [], d1 = [], d2 = [];
       data.reverse().forEach(row => {
         let date = new Date(row.created_at);
-        labels.push(date.getDate() + '.' + (date.getMonth()+1) + ' ' + date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0'));
+        labels.push(date.getDate() + '.' + (date.getMonth()+1) + ' ' + 
+                    date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0'));
         d1.push(row.t1);
         d2.push(row.t2);
       });
@@ -272,7 +289,6 @@ async function loadHistory() {
   }
 }
 
-// Загружаем историю при старте и раз в минуту
 loadHistory();
 setInterval(loadHistory, 60000);
 </script>
