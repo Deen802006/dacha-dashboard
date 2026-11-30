@@ -104,7 +104,7 @@ let currentT1 = 0, currentT2 = 0;
 let lastMessageTime = 0; // Время последнего пакета от платы
 
 // ================= ЛОГИКА MQTT =================
-const client = mqtt.connect('wss://srv2.clusterfly.ru:9994', {
+const client = mqtt.connect('wss://srv2.clusterfly.ru:9991', {
   username: mqttUser, password: mqttPass,
   clientId: 'WebDash_' + Math.random().toString(16).substr(2, 8)
 });
