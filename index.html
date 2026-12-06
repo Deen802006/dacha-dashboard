@@ -11,10 +11,15 @@
 
 <style>
   body { font-family: Arial, sans-serif; background: #121212; color: #eee; margin: 0; padding: 10px; }
-  .container { max-width: 700px; margin: 0 auto; }
+  .container { max-width: 750px; margin: 0 auto; }
   .card { background: #1e1e1e; border-radius: 12px; padding: 15px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
   h1 { text-align: center; font-size: 1.4em; color: #fff; margin-bottom: 10px;}
   
+  /* Панель переключателей */
+  .toggles { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 10px; }
+  .toggles label { display: flex; align-items: center; gap: 4px; font-size: 0.85em; cursor: pointer; background: #2a2a2a; padding: 4px 8px; border-radius: 6px; }
+  .toggles input { margin: 0; cursor: pointer; }
+
   /* Вкладки */
   .tabs { display: flex; gap: 5px; margin-bottom: 15px; }
   .tab-btn { flex: 1; padding: 12px; background: #1e1e1e; border: 1px solid #333; color: #aaa; border-radius: 8px; cursor: pointer; font-size: 1em; transition: 0.3s; }
@@ -29,9 +34,9 @@
   .dot.offline { background: #f44336; box-shadow: 0 0 8px #f44336; }
 
   /* Температуры */
-  .temp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+  .temp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
   .temp-box { background: #222; padding: 10px; border-radius: 8px; text-align: center; }
-  .temp-val { font-size: 1.5em; font-weight: bold; color: #4CAF50; margin: 5px 0;}
+  .temp-val { font-size: 1.4em; font-weight: bold; color: #4CAF50; margin: 5px 0;}
   .temp-val.stale { color: #f44336; opacity: 0.7; }
   .temp-lbl { font-size: 0.8em; color: #aaa; }
   
@@ -56,6 +61,12 @@
     <span id="conn-text">Ожидание связи...</span>
   </div>
 
+  <!-- ПАНЕЛЬ ПЕРЕКЛЮЧАТЕЛЕЙ ДАТЧИКОВ -->
+  <div class="card" style="padding: 10px;">
+    <div class="temp-lbl" style="text-align:center; margin-bottom:8px;">Отображение на графиках:</div>
+    <div class="toggles" id="chart-toggles"></div>
+  </div>
+
   <!-- ВКЛАДКИ -->
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('live')">Пульт (Онлайн)</button>
@@ -65,9 +76,7 @@
   <!-- ВКЛАДКА 1: ПУЛЬТ И БЫСТРЫЙ ГРАФИК -->
   <div id="tab-live" class="tab-content active">
     <div class="card">
-      <div class="temp-grid" id="live-temps">
-        <!-- Сюда JS будет вставлять карточки датчиков -->
-      </div>
+      <div class="temp-grid" id="live-temps"></div>
     </div>
 
     <div class="card">
@@ -107,13 +116,12 @@ const mqttPass = "ezvVCo5kKbb1I";
 const supabaseUrl = "https://oorslewumevevdjqycoi.supabase.co";
 const supabaseKey = "sb_publishable_1uRpBtcdeIMuXMFvdykJjQ_ygNGz653";
 
-// Настройка имен датчиков для отображения на графике
+// Имена и цвета датчиков
 const sensorNames = {
   t1: "Коллектор", t2: "Бак", t3: "Датчик 3", t4: "Датчик 4",
   t5: "Датчик 5", t6: "Датчик 6", t7: "Датчик 7", t8: "Датчик 8",
   t9: "Датчик 9", t10: "Датчик 10"
 };
-
 const sensorColors = {
   t1: "#f44336", t2: "#2196F3", t3: "#4CAF50", t4: "#FF9800", t5: "#9C27B0",
   t6: "#00BCD4", t7: "#E91E63", t8: "#FFEB3B", t9: "#795548", t10: "#607D8B"
@@ -140,12 +148,8 @@ client.on('connect', () => {
   document.getElementById('conn-text').innerText = "Подключено к серверу";
   document.getElementById('conn-dot').classList.add('online');
   
-  // Подписываемся на все датчики
-  for(let i=1; i<=10; i++) {
-    client.subscribe(`${mqttUser}/sensor/t${i}`);
-  }
+  for(let i=1; i<=10; i++) client.subscribe(`${mqttUser}/sensor/t${i}`);
   client.subscribe(mqttUser + "/pump/state");
-  client.subscribe(mqttUser + "/pump/set"); // если нужно для синхронизации кнопок
   
   setInterval(() => { client.publish(mqttUser + "/app/ping", "1"); }, 5000);
 });
@@ -158,7 +162,6 @@ client.on('message', (topic, message) => {
   document.getElementById('conn-dot').classList.remove('offline');
   document.getElementById('conn-text').innerText = "Данные в реальном времени";
   
-  // Прием температур
   const match = topic.match(/sensor\/(t\d+)/);
   if (match) {
     let tName = match[1];
@@ -168,7 +171,6 @@ client.on('message', (topic, message) => {
     updateFastChart(tName, temp);
   }
 
-  // Состояние насоса
   if (topic === mqttUser + "/pump/state") {
     const led = document.getElementById('pump-led');
     if (val === "1") { led.classList.add('on'); document.getElementById('pump-text').innerText = "Насос: РАБОТАЕТ"; }
@@ -176,7 +178,6 @@ client.on('message', (topic, message) => {
   }
 });
 
-// Проверка потери связи
 setInterval(() => {
   if (lastMessageTime === 0) return;
   if (Date.now() - lastMessageTime > 60000) {
@@ -190,10 +191,9 @@ function updateLiveUI() {
   let html = '';
   for (let key in sensorNames) {
     if (currentTemps[key] !== undefined) {
-      let val = currentTemps[key].toFixed(1) + ' °C';
       html += `<div class="temp-box">
         <div class="temp-lbl">${sensorNames[key]}</div>
-        <div class="temp-val">${val}</div>
+        <div class="temp-val">${currentTemps[key].toFixed(1)} °C</div>
       </div>`;
     }
   }
@@ -202,35 +202,52 @@ function updateLiveUI() {
 
 function sendCmd(val) { client.publish(mqttUser + "/pump/set", val); }
 
-// ================= БЫСТРЫЙ ГРАФИК =================
+// ================= ГРАФИКИ =================
 const fastCtx = document.getElementById('fastChart').getContext('2d');
+const slowCtx = document.getElementById('slowChart').getContext('2d');
 const MAX_FAST_POINTS = 300;
 
-// Инициализируем график с 10 линиями
-let fastDatasets = [];
+// Инициализация датасетов
+let fastDatasets = [], slowDatasets = [];
 for (let i=1; i<=10; i++) {
-  fastDatasets.push({
-    label: sensorNames['t'+i], 
-    data: [], 
-    borderColor: sensorColors['t'+i], 
-    borderWidth: 2, pointRadius: 0, tension: 0.2
-  });
+  fastDatasets.push({ label: sensorNames['t'+i], data: [], borderColor: sensorColors['t'+i], borderWidth: 2, pointRadius: 0, tension: 0.2 });
+  slowDatasets.push({ label: sensorNames['t'+i], data: [], borderColor: sensorColors['t'+i], borderWidth: 2, tension: 0.3 });
 }
 
 let fastChart = new Chart(fastCtx, {
   type: 'line',
   data: { labels: [], datasets: fastDatasets },
-  options: {
-    responsive: true, animation: false,
-    plugins: { legend: { display: false }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } },
-    scales: { x: { display: false }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } }
-  }
+  options: { responsive: true, animation: false, plugins: { legend: { display: false }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } }, scales: { x: { display: false }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } } }
 });
+
+let slowChart = new Chart(slowCtx, {
+  type: 'line',
+  data: { labels: [], datasets: slowDatasets },
+  options: { responsive: true, plugins: { legend: { labels: { color: '#eee' } }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } }, scales: { x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } } }
+});
+
+// Генерация чекбоксов
+let toggleHtml = '';
+for (let i=1; i<=10; i++) {
+  let key = 't'+i;
+  toggleHtml += `<label style="color: ${sensorColors[key]};">
+    <input type="checkbox" checked onchange="toggleDataset(${i-1}, this.checked)"> ${sensorNames[key]}
+  </label>`;
+}
+document.getElementById('chart-toggles').innerHTML = toggleHtml;
+
+// Функция переключения видимости (синхронно для обоих графиков)
+function toggleDataset(index, visible) {
+  fastChart.setDatasetVisibility(index, visible);
+  slowChart.setDatasetVisibility(index, visible);
+  fastChart.update();
+  slowChart.update();
+}
 
 let fastCounter = 0;
 function updateFastChart(tName, temp) {
   fastCounter++;
-  if (fastCounter % 5 !== 0) return; // Обновляем график не чаще 1 раза в 5 секунд
+  if (fastCounter % 5 !== 0) return; // Обновляем график раз в 5 секунд
 
   const now = new Date();
   const timeLabel = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
@@ -249,31 +266,9 @@ function updateFastChart(tName, temp) {
 }
 
 // ================= МЕДЛЕННЫЙ ГРАФИК (Supabase) =================
-const slowCtx = document.getElementById('slowChart').getContext('2d');
-let slowDatasets = [];
-for (let i=1; i<=10; i++) {
-  slowDatasets.push({
-    label: sensorNames['t'+i], 
-    data: [], 
-    borderColor: sensorColors['t'+i], 
-    borderWidth: 2, tension: 0.3
-  });
-}
-
-let slowChart = new Chart(slowCtx, {
-  type: 'line',
-  data: { labels: [], datasets: slowDatasets },
-  options: {
-    responsive: true,
-    plugins: { legend: { labels: { color: '#eee' } }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } },
-    scales: { x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } }
-  }
-});
-
 async function loadHistory() {
   const errDiv = document.getElementById('chart-err');
   try {
-    // Запрашиваем последние 500 записей
     const res = await fetch(`${supabaseUrl}/rest/v1/temperatures?select=*&order=created_at.desc&limit=500`, {
       headers: { 'apikey': supabaseKey, 'Authorization': `Bearer ${supabaseKey}` }
     });
@@ -287,16 +282,11 @@ async function loadHistory() {
       data.reverse().forEach(row => {
         let date = new Date(row.created_at);
         labels.push(date.getDate() + '.' + (date.getMonth()+1) + ' ' + date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0'));
-        
-        for (let i=1; i<=10; i++) {
-           d['t'+i].push(row['t'+i]);
-        }
+        for (let i=1; i<=10; i++) d['t'+i].push(row['t'+i]);
       });
 
       slowChart.data.labels = labels;
-      for (let i=1; i<=10; i++) {
-         slowChart.data.datasets[i-1].data = d['t'+i];
-      }
+      for (let i=1; i<=10; i++) slowChart.data.datasets[i-1].data = d['t'+i];
       slowChart.update();
       errDiv.innerText = "Данные из БД загружены";
       errDiv.style.color = "#4CAF50";
@@ -310,6 +300,6 @@ async function loadHistory() {
 }
 
 loadHistory();
-setInterval(loadHistory, 60000); // Обновляем раз в минуту
+setInterval(loadHistory, 60000);
 </script>
 </body></html>
