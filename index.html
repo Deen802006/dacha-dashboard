@@ -11,7 +11,7 @@
 
 <style>
   body { font-family: Arial, sans-serif; background: #121212; color: #eee; margin: 0; padding: 10px; }
-  .container { max-width: 650px; margin: 0 auto; }
+  .container { max-width: 700px; margin: 0 auto; }
   .card { background: #1e1e1e; border-radius: 12px; padding: 15px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
   h1 { text-align: center; font-size: 1.4em; color: #fff; margin-bottom: 10px;}
   
@@ -29,10 +29,11 @@
   .dot.offline { background: #f44336; box-shadow: 0 0 8px #f44336; }
 
   /* Температуры */
-  .temp-row { display: flex; justify-content: space-around; text-align: center; margin-bottom: 15px;}
-  .temp-val { font-size: 2em; font-weight: bold; color: #4CAF50; transition: color 0.5s;}
+  .temp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+  .temp-box { background: #222; padding: 10px; border-radius: 8px; text-align: center; }
+  .temp-val { font-size: 1.5em; font-weight: bold; color: #4CAF50; margin: 5px 0;}
   .temp-val.stale { color: #f44336; opacity: 0.7; }
-  .temp-lbl { font-size: 0.9em; color: #aaa; }
+  .temp-lbl { font-size: 0.8em; color: #aaa; }
   
   /* Кнопки управления */
   .pump-status-row { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 1.2em; margin-bottom: 15px; padding: 10px; background: #2a2a2a; border-radius: 8px;}
@@ -42,11 +43,6 @@
   button.action-btn { padding: 12px 20px; border: none; border-radius: 8px; font-size: 1em; cursor: pointer; color: white; font-weight: bold; }
   .btn-on { background: #4CAF50; } .btn-off { background: #f44336; } .btn-auto { background: #2196F3; }
   
-  /* Чекбоксы для графиков */
-  .sensor-toggles { display: flex; justify-content: center; gap: 15px; margin-bottom: 10px; font-size: 0.9em; flex-wrap: wrap; }
-  .sensor-toggles label { cursor: pointer; display: flex; align-items: center; gap: 5px; }
-  input[type="checkbox"] { transform: scale(1.3); cursor: pointer; }
-
   canvas { background: #151515; border-radius: 8px; margin-top: 10px;}
   .chart-hint { text-align: center; font-size: 0.75em; color: #666; margin-top: 5px; }
 </style>
@@ -69,11 +65,13 @@
   <!-- ВКЛАДКА 1: ПУЛЬТ И БЫСТРЫЙ ГРАФИК -->
   <div id="tab-live" class="tab-content active">
     <div class="card">
-      <div class="temp-row">
-        <div><div class="temp-lbl">Коллектор</div><div class="temp-val" id="t1-val">--</div></div>
-        <div><div class="temp-lbl">Разница</div><div class="temp-val" id="delta-val" style="color: #ff9800;">--</div></div>
-        <div><div class="temp-lbl">Бак</div><div class="temp-val" id="t2-val">--</div></div>
+      <div class="temp-grid" id="live-temps">
+        <!-- Сюда JS будет вставлять карточки датчиков -->
       </div>
+    </div>
+
+    <div class="card">
+      <div class="temp-lbl" style="text-align:center; margin-bottom:10px;">Управление насосом</div>
       <div class="pump-status-row">
         <span class="led" id="pump-led"></span>
         <span id="pump-text">Насос: ожидание...</span>
@@ -86,39 +84,20 @@
     </div>
 
     <div class="card">
-      <div class="temp-lbl" style="text-align:center;">Быстрый график (MQTT)</div>
-      <div class="sensor-toggles">
-        <label><input type="checkbox" id="fast-chk-t1" checked onchange="toggleFast(0, this)"> Коллектор</label>
-        <label><input type="checkbox" id="fast-chk-t2" checked onchange="toggleFast(1, this)"> Бак</label>
-      </div>
+      <div class="temp-lbl" style="text-align:center;">Быстрый график (MQTT - онлайн)</div>
       <canvas id="fastChart" height="200"></canvas>
       <div class="chart-hint">Масштабирование: щипок или колесико</div>
     </div>
   </div>
 
-  <!-- ВКЛАДКА 2: МЕДЛЕННЫЙ ГРАФИК И НАСТРОЙКИ БД -->
+  <!-- ВКЛАДКА 2: МЕДЛЕННЫЙ ГРАФИК -->
   <div id="tab-history" class="tab-content">
-    <div class="card" style="padding: 15px;">
-      <div class="temp-lbl">Частота записи истории (в БД)</div>
-      <select id="log-interval" onchange="setLogInterval()" style="width: 100%; padding: 10px; margin-top: 5px; border-radius: 6px; background: #333; color: #fff; border: 1px solid #555;">
-        <option value="60">1 минута</option>
-        <option value="300">5 минут</option>
-        <option value="600">10 минут</option>
-        <option value="1800">30 минут</option>
-      </select>
-    </div>
-
     <div class="card">
       <div class="temp-lbl" style="text-align:center;">История из Базы Данных (Supabase)</div>
-      <div class="sensor-toggles">
-        <label><input type="checkbox" id="slow-chk-t1" checked onchange="toggleSlow(0, this)"> Коллектор</label>
-        <label><input type="checkbox" id="slow-chk-t2" checked onchange="toggleSlow(1, this)"> Бак</label>
-      </div>
-      <canvas id="slowChart" height="200"></canvas>
+      <canvas id="slowChart" height="300"></canvas>
       <div class="chart-hint" id="chart-err"></div>
     </div>
   </div>
-
 </div>
 
 <script>
@@ -128,15 +107,25 @@ const mqttPass = "ezvVCo5kKbb1I";
 const supabaseUrl = "https://oorslewumevevdjqycoi.supabase.co";
 const supabaseKey = "sb_publishable_1uRpBtcdeIMuXMFvdykJjQ_ygNGz653";
 
-let currentT1 = 0, currentT2 = 0;
-let lastT1 = null, lastT2 = null;
+// Настройка имен датчиков для отображения на графике
+const sensorNames = {
+  t1: "Коллектор", t2: "Бак", t3: "Датчик 3", t4: "Датчик 4",
+  t5: "Датчик 5", t6: "Датчик 6", t7: "Датчик 7", t8: "Датчик 8",
+  t9: "Датчик 9", t10: "Датчик 10"
+};
+
+const sensorColors = {
+  t1: "#f44336", t2: "#2196F3", t3: "#4CAF50", t4: "#FF9800", t5: "#9C27B0",
+  t6: "#00BCD4", t7: "#E91E63", t8: "#FFEB3B", t9: "#795548", t10: "#607D8B"
+};
+
+let currentTemps = {};
 let lastMessageTime = 0;
 
 // ================= ВКЛАДКИ =================
 function switchTab(tabName) {
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-  
   document.getElementById('tab-' + tabName).classList.add('active');
   event.target.classList.add('active');
 }
@@ -151,44 +140,39 @@ client.on('connect', () => {
   document.getElementById('conn-text').innerText = "Подключено к серверу";
   document.getElementById('conn-dot').classList.add('online');
   
-  client.subscribe(mqttUser + "/sensor/t1");
-  client.subscribe(mqttUser + "/sensor/t2");
+  // Подписываемся на все датчики
+  for(let i=1; i<=10; i++) {
+    client.subscribe(`${mqttUser}/sensor/t${i}`);
+  }
   client.subscribe(mqttUser + "/pump/state");
-  client.subscribe(mqttUser + "/config/log_interval_state");
+  client.subscribe(mqttUser + "/pump/set"); // если нужно для синхронизации кнопок
   
   setInterval(() => { client.publish(mqttUser + "/app/ping", "1"); }, 5000);
 });
 
 client.on('message', (topic, message) => {
   const val = message.toString();
-  
   lastMessageTime = Date.now();
+  
   document.getElementById('conn-dot').classList.add('online');
   document.getElementById('conn-dot').classList.remove('offline');
   document.getElementById('conn-text').innerText = "Данные в реальном времени";
-  document.getElementById('t1-val').classList.remove('stale');
-  document.getElementById('t2-val').classList.remove('stale');
+  
+  // Прием температур
+  const match = topic.match(/sensor\/(t\d+)/);
+  if (match) {
+    let tName = match[1];
+    let temp = parseFloat(val);
+    currentTemps[tName] = temp;
+    updateLiveUI();
+    updateFastChart(tName, temp);
+  }
 
-  if (topic === mqttUser + "/sensor/t1") {
-    currentT1 = parseFloat(val);
-    document.getElementById('t1-val').innerText = currentT1.toFixed(1) + "°C";
-    updateDelta();
-    updateFastChart(currentT1, null);
-  }
-  if (topic === mqttUser + "/sensor/t2") {
-    currentT2 = parseFloat(val);
-    document.getElementById('t2-val').innerText = currentT2.toFixed(1) + "°C";
-    updateDelta();
-    updateFastChart(null, currentT2);
-  }
+  // Состояние насоса
   if (topic === mqttUser + "/pump/state") {
     const led = document.getElementById('pump-led');
     if (val === "1") { led.classList.add('on'); document.getElementById('pump-text').innerText = "Насос: РАБОТАЕТ"; }
     else { led.classList.remove('on'); document.getElementById('pump-text').innerText = "Насос: ВЫКЛЮЧЕН"; }
-  }
-  if (topic === mqttUser + "/config/log_interval_state") {
-    document.getElementById('log-interval').value = val;
-    localStorage.setItem('log_interval', val); // Запоминаем в браузере
   }
 });
 
@@ -199,103 +183,120 @@ setInterval(() => {
     document.getElementById('conn-dot').classList.remove('online');
     document.getElementById('conn-dot').classList.add('offline');
     document.getElementById('conn-text').innerText = "НЕТ СВЯЗИ С ПЛАТОЙ";
-    document.getElementById('t1-val').classList.add('stale');
-    document.getElementById('t2-val').classList.add('stale');
   }
 }, 1000);
 
-function updateDelta() {
-  if (currentT1 && currentT2) document.getElementById('delta-val').innerText = (currentT1 - currentT2).toFixed(1) + "°C";
+function updateLiveUI() {
+  let html = '';
+  for (let key in sensorNames) {
+    if (currentTemps[key] !== undefined) {
+      let val = currentTemps[key].toFixed(1) + ' °C';
+      html += `<div class="temp-box">
+        <div class="temp-lbl">${sensorNames[key]}</div>
+        <div class="temp-val">${val}</div>
+      </div>`;
+    }
+  }
+  document.getElementById('live-temps').innerHTML = html || 'Нет данных';
 }
 
 function sendCmd(val) { client.publish(mqttUser + "/pump/set", val); }
-
-function setLogInterval() {
-  const val = document.getElementById('log-interval').value;
-  localStorage.setItem('log_interval', val); // Сохраняем локально
-  client.publish(mqttUser + "/config/log_interval", val);
-}
-
-// Восстанавливаем сохраненную частоту при загрузке страницы
-const savedInterval = localStorage.getItem('log_interval');
-if (savedInterval) document.getElementById('log-interval').value = savedInterval;
-
-// Функции скрытия линий на графиках
-function toggleFast(index, checkbox) { fastChart.data.datasets[index].hidden = !checkbox.checked; fastChart.update(); }
-function toggleSlow(index, checkbox) { slowChart.data.datasets[index].hidden = !checkbox.checked; slowChart.update(); }
 
 // ================= БЫСТРЫЙ ГРАФИК =================
 const fastCtx = document.getElementById('fastChart').getContext('2d');
 const MAX_FAST_POINTS = 300;
 
+// Инициализируем график с 10 линиями
+let fastDatasets = [];
+for (let i=1; i<=10; i++) {
+  fastDatasets.push({
+    label: sensorNames['t'+i], 
+    data: [], 
+    borderColor: sensorColors['t'+i], 
+    borderWidth: 2, pointRadius: 0, tension: 0.2
+  });
+}
+
 let fastChart = new Chart(fastCtx, {
   type: 'line',
-  data: { labels: [], datasets: [
-    { label: 'Коллектор', data: [], borderColor: '#f44336', borderWidth: 2, pointRadius: 0, tension: 0.2 },
-    { label: 'Бак', data: [], borderColor: '#2196F3', borderWidth: 2, pointRadius: 0, tension: 0.2 }
-  ]},
+  data: { labels: [], datasets: fastDatasets },
   options: {
     responsive: true, animation: false,
-    plugins: { legend: { display: false }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' }, pan: { enabled: true, mode: 'x' } } },
-    scales: { x: { ticks: { color: '#888', maxTicksLimit: 5 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } }
+    plugins: { legend: { display: false }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } },
+    scales: { x: { display: false }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } }
   }
 });
 
-function updateFastChart(v1, v2) {
-  if (v1 !== null) lastT1 = v1;
-  if (v2 !== null) lastT2 = v2;
-  if (lastT1 === null || lastT2 === null) return;
+let fastCounter = 0;
+function updateFastChart(tName, temp) {
+  fastCounter++;
+  if (fastCounter % 5 !== 0) return; // Обновляем график не чаще 1 раза в 5 секунд
 
   const now = new Date();
   const timeLabel = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
 
   fastChart.data.labels.push(timeLabel);
-  fastChart.data.datasets[0].data.push(lastT1);
-  fastChart.data.datasets[1].data.push(lastT2);
+  for (let i=1; i<=10; i++) {
+    let val = currentTemps['t'+i];
+    fastChart.data.datasets[i-1].data.push(val !== undefined ? val : null);
+  }
 
   if (fastChart.data.labels.length > MAX_FAST_POINTS) {
     fastChart.data.labels.shift();
-    fastChart.data.datasets[0].data.shift();
-    fastChart.data.datasets[1].data.shift();
+    fastChart.data.datasets.forEach(ds => ds.data.shift());
   }
   fastChart.update('none');
 }
 
-// ================= МЕДЛЕННЫЙ ГРАФИК =================
+// ================= МЕДЛЕННЫЙ ГРАФИК (Supabase) =================
 const slowCtx = document.getElementById('slowChart').getContext('2d');
+let slowDatasets = [];
+for (let i=1; i<=10; i++) {
+  slowDatasets.push({
+    label: sensorNames['t'+i], 
+    data: [], 
+    borderColor: sensorColors['t'+i], 
+    borderWidth: 2, tension: 0.3
+  });
+}
+
 let slowChart = new Chart(slowCtx, {
   type: 'line',
-  data: { labels: [], datasets: [
-    { label: 'Коллектор', data: [], borderColor: '#f44336', borderWidth: 2, tension: 0.3 },
-    { label: 'Бак', data: [], borderColor: '#2196F3', borderWidth: 2, tension: 0.3 }
-  ]},
+  data: { labels: [], datasets: slowDatasets },
   options: {
     responsive: true,
-    plugins: { legend: { display: false }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' }, pan: { enabled: true, mode: 'x' } } },
-    scales: { x: { ticks: { color: '#888', maxTicksLimit: 5 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } }
+    plugins: { legend: { labels: { color: '#eee' } }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } },
+    scales: { x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } }
   }
 });
 
 async function loadHistory() {
   const errDiv = document.getElementById('chart-err');
   try {
+    // Запрашиваем последние 500 записей
     const res = await fetch(`${supabaseUrl}/rest/v1/temperatures?select=*&order=created_at.desc&limit=500`, {
       headers: { 'apikey': supabaseKey, 'Authorization': `Bearer ${supabaseKey}` }
     });
     const data = await res.json();
     
     if (data && data.length > 0) {
-      let labels = [], d1 = [], d2 = [];
+      let labels = [];
+      let d = {};
+      for (let i=1; i<=10; i++) d['t'+i] = [];
+
       data.reverse().forEach(row => {
         let date = new Date(row.created_at);
         labels.push(date.getDate() + '.' + (date.getMonth()+1) + ' ' + date.getHours() + ':' + String(date.getMinutes()).padStart(2, '0'));
-        d1.push(row.t1);
-        d2.push(row.t2);
+        
+        for (let i=1; i<=10; i++) {
+           d['t'+i].push(row['t'+i]);
+        }
       });
 
       slowChart.data.labels = labels;
-      slowChart.data.datasets[0].data = d1;
-      slowChart.data.datasets[1].data = d2;
+      for (let i=1; i<=10; i++) {
+         slowChart.data.datasets[i-1].data = d['t'+i];
+      }
       slowChart.update();
       errDiv.innerText = "Данные из БД загружены";
       errDiv.style.color = "#4CAF50";
@@ -309,7 +310,6 @@ async function loadHistory() {
 }
 
 loadHistory();
-setInterval(loadHistory, 60000);
+setInterval(loadHistory, 60000); // Обновляем раз в минуту
 </script>
-</body>
-</html>
+</body></html>
