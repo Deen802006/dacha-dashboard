@@ -33,12 +33,12 @@
   .dot.online { background: #4CAF50; box-shadow: 0 0 8px #4CAF50; }
   .dot.offline { background: #f44336; box-shadow: 0 0 8px #f44336; }
 
-  /* Температуры (Строго 2 столбца) */
-  .temp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  /* Температуры */
+  .temp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
   .temp-box { background: #222; padding: 10px; border-radius: 8px; text-align: center; }
   .temp-val { font-size: 1.4em; font-weight: bold; color: #4CAF50; margin: 5px 0;}
   .temp-val.stale { color: #f44336; opacity: 0.7; }
-  .temp-lbl { font-size: 0.8em; color: #aaa; cursor: pointer; text-decoration: underline dotted;}
+  .temp-lbl { font-size: 0.8em; color: #aaa; }
   
   /* Кнопки управления */
   .pump-status-row { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 1.2em; margin-bottom: 15px; padding: 10px; background: #2a2a2a; border-radius: 8px;}
@@ -61,9 +61,9 @@
     <span id="conn-text">Ожидание связи...</span>
   </div>
 
-  <!-- ПАНЕЛЬ ПЕРЕКЛЮЧАТЕЛЕЙ -->
+  <!-- ПАНЕЛЬ ПЕРЕКЛЮЧАТЕЛЕЙ ДАТЧИКОВ -->
   <div class="card" style="padding: 10px;">
-    <div class="temp-lbl" style="text-align:center; margin-bottom:8px; text-decoration:none;">Отображение на графиках:</div>
+    <div class="temp-lbl" style="text-align:center; margin-bottom:8px;">Отображение на графиках:</div>
     <div class="toggles" id="chart-toggles"></div>
   </div>
 
@@ -73,14 +73,14 @@
     <button class="tab-btn" onclick="switchTab('history')">История (БД)</button>
   </div>
 
-  <!-- ВКЛАДКА 1: ПУЛЬТ -->
+  <!-- ВКЛАДКА 1: ПУЛЬТ И БЫСТРЫЙ ГРАФИК -->
   <div id="tab-live" class="tab-content active">
     <div class="card">
       <div class="temp-grid" id="live-temps"></div>
     </div>
 
     <div class="card">
-      <div class="temp-lbl" style="text-align:center; margin-bottom:10px; text-decoration:none;">Управление насосом</div>
+      <div class="temp-lbl" style="text-align:center; margin-bottom:10px;">Управление насосом</div>
       <div class="pump-status-row">
         <span class="led" id="pump-led"></span>
         <span id="pump-text">Насос: ожидание...</span>
@@ -93,16 +93,16 @@
     </div>
 
     <div class="card">
-      <div class="temp-lbl" style="text-align:center; text-decoration:none;">Быстрый график (MQTT - онлайн)</div>
+      <div class="temp-lbl" style="text-align:center;">Быстрый график (MQTT - онлайн)</div>
       <canvas id="fastChart" height="200"></canvas>
       <div class="chart-hint">Масштабирование: щипок или колесико</div>
     </div>
   </div>
 
-  <!-- ВКЛАДКА 2: ИСТОРИЯ -->
+  <!-- ВКЛАДКА 2: МЕДЛЕННЫЙ ГРАФИК -->
   <div id="tab-history" class="tab-content">
     <div class="card">
-      <div class="temp-lbl" style="text-align:center; text-decoration:none;">История из Базы Данных (Supabase)</div>
+      <div class="temp-lbl" style="text-align:center;">История из Базы Данных (Supabase)</div>
       <canvas id="slowChart" height="300"></canvas>
       <div class="chart-hint" id="chart-err"></div>
     </div>
@@ -116,27 +116,16 @@ const mqttPass = "ezvVCo5kKbb1I";
 const supabaseUrl = "https://oorslewumevevdjqycoi.supabase.co";
 const supabaseKey = "sb_publishable_1uRpBtcdeIMuXMFvdykJjQ_ygNGz653";
 
-// Базовые цвета
+// Имена и цвета датчиков
+const sensorNames = {
+  t1: "Коллектор", t2: "Бак", t3: "Датчик 3", t4: "Датчик 4",
+  t5: "Датчик 5", t6: "Датчик 6", t7: "Датчик 7", t8: "Датчик 8",
+  t9: "Датчик 9", t10: "Датчик 10"
+};
 const sensorColors = {
   t1: "#f44336", t2: "#2196F3", t3: "#4CAF50", t4: "#FF9800", t5: "#9C27B0",
   t6: "#00BCD4", t7: "#E91E63", t8: "#FFEB3B", t9: "#795548", t10: "#607D8B"
 };
-
-// Функция загрузки имен из памяти браузера
-let sensorNames = {};
-function loadNames() {
-  let saved = localStorage.getItem('sensorNames');
-  if (saved) {
-    sensorNames = JSON.parse(saved);
-  } else {
-    sensorNames = {
-      t1: "Коллектор", t2: "Бак", t3: "Датчик 3", t4: "Датчик 4",
-      t5: "Датчик 5", t6: "Датчик 6", t7: "Датчик 7", t8: "Датчик 8",
-      t9: "Датчик 9", t10: "Датчик 10"
-    };
-  }
-}
-loadNames();
 
 let currentTemps = {};
 let lastMessageTime = 0;
@@ -198,40 +187,17 @@ setInterval(() => {
   }
 }, 1000);
 
-// ================= UI И ПЕРЕИМЕНОВАНИЕ =================
 function updateLiveUI() {
   let html = '';
   for (let key in sensorNames) {
     if (currentTemps[key] !== undefined) {
       html += `<div class="temp-box">
-        <div class="temp-lbl" onclick="renameSensor('${key}')" title="Нажмите, чтобы переименовать">${sensorNames[key]} ✎</div>
+        <div class="temp-lbl">${sensorNames[key]}</div>
         <div class="temp-val">${currentTemps[key].toFixed(1)} °C</div>
       </div>`;
     }
   }
   document.getElementById('live-temps').innerHTML = html || 'Нет данных';
-}
-
-// Функция переименования
-function renameSensor(key) {
-  let newName = prompt("Введите новое название для этого датчика:", sensorNames[key]);
-  if (newName && newName.trim() !== "") {
-    sensorNames[key] = newName.trim();
-    localStorage.setItem('sensorNames', JSON.stringify(sensorNames)); // Сохраняем в браузер
-    
-    // Обновляем названия на графиках и чекбоксах
-    for (let i=1; i<=10; i++) {
-      let k = 't'+i;
-      fastChart.data.datasets[i-1].label = sensorNames[k];
-      slowChart.data.datasets[i-1].label = sensorNames[k];
-    }
-    fastChart.update();
-    slowChart.update();
-    
-    // Перерисовываем UI
-    updateLiveUI();
-    generateToggles(); 
-  }
 }
 
 function sendCmd(val) { client.publish(mqttUser + "/pump/set", val); }
@@ -241,6 +207,7 @@ const fastCtx = document.getElementById('fastChart').getContext('2d');
 const slowCtx = document.getElementById('slowChart').getContext('2d');
 const MAX_FAST_POINTS = 300;
 
+// Инициализация датасетов
 let fastDatasets = [], slowDatasets = [];
 for (let i=1; i<=10; i++) {
   fastDatasets.push({ label: sensorNames['t'+i], data: [], borderColor: sensorColors['t'+i], borderWidth: 2, pointRadius: 0, tension: 0.2 });
@@ -256,33 +223,20 @@ let fastChart = new Chart(fastCtx, {
 let slowChart = new Chart(slowCtx, {
   type: 'line',
   data: { labels: [], datasets: slowDatasets },
-  options: { 
-    responsive: true, 
-    plugins: { 
-      legend: { display: false }, // СКРЫЛИ ДУБЛИРУЮЩУЮ ЛЕГЕНДУ
-      zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } 
-    }, 
-    scales: { x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } } 
-  }
+  options: { responsive: true, plugins: { legend: { labels: { color: '#eee' } }, zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' } } }, scales: { x: { ticks: { color: '#888', maxTicksLimit: 6 }, grid: { color: '#333' } }, y: { ticks: { color: '#888' }, grid: { color: '#333' } } } }
 });
 
 // Генерация чекбоксов
-function generateToggles() {
-  let toggleHtml = '';
-  for (let i=1; i<=10; i++) {
-    let key = 't'+i;
-    // Проверяем, не скрыт ли график сейчас
-    let isVisible = fastChart.isDatasetVisible(i-1);
-    let checked = isVisible ? 'checked' : '';
-    
-    toggleHtml += `<label style="color: ${sensorColors[key]};">
-      <input type="checkbox" ${checked} onchange="toggleDataset(${i-1}, this.checked)"> ${sensorNames[key]}
-    </label>`;
-  }
-  document.getElementById('chart-toggles').innerHTML = toggleHtml;
+let toggleHtml = '';
+for (let i=1; i<=10; i++) {
+  let key = 't'+i;
+  toggleHtml += `<label style="color: ${sensorColors[key]};">
+    <input type="checkbox" checked onchange="toggleDataset(${i-1}, this.checked)"> ${sensorNames[key]}
+  </label>`;
 }
-generateToggles();
+document.getElementById('chart-toggles').innerHTML = toggleHtml;
 
+// Функция переключения видимости (синхронно для обоих графиков)
 function toggleDataset(index, visible) {
   fastChart.setDatasetVisibility(index, visible);
   slowChart.setDatasetVisibility(index, visible);
@@ -293,7 +247,7 @@ function toggleDataset(index, visible) {
 let fastCounter = 0;
 function updateFastChart(tName, temp) {
   fastCounter++;
-  if (fastCounter % 5 !== 0) return; 
+  if (fastCounter % 5 !== 0) return; // Обновляем график раз в 5 секунд
 
   const now = new Date();
   const timeLabel = now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
@@ -311,7 +265,7 @@ function updateFastChart(tName, temp) {
   fastChart.update('none');
 }
 
-// ================= ИСТОРИЯ (Supabase) =================
+// ================= МЕДЛЕННЫЙ ГРАФИК (Supabase) =================
 async function loadHistory() {
   const errDiv = document.getElementById('chart-err');
   try {
